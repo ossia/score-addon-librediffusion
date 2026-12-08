@@ -57,6 +57,9 @@ PROMPTS = {
                    "low quality, blurry"),
     "ip": ("a portrait in the style of the reference image, highly detailed", "low quality, blurry"),
     "klein": ("turn this into a charcoal drawing", "blurry"),
+    "erp": ("Fill the green spaces according to the image. Outpaint as a seamless 360 "
+            "equirectangular panorama (2:1). Keep the horizon level. Match left and right edges.",
+            "text, worst quality, blurry, ugly"),
     "i2it": ("a photo of a mountain landscape at golden hour", ""),
     "flux3": ("a lighthouse on a rocky coast during a storm, crashing waves, photograph", ""),
 }
@@ -126,12 +129,13 @@ problems = []
 def preset(name, engines, workflow, *, steps=1, res=(512, 512), mode="t2i", sched=None, timesteps=None,
            cfg=None, guidance=None, add_noise=None, denoise_batch=None, cn_scale=1.0,
            ip_scale=0.7, lora_scale=1.0, klein_quality=0, rife_exp=0, is_async=False, pacing=0,
-           prompt_key=None, seed=42, delta=1.0, check=True):
-    if not os.path.isdir(engines):
+           prompt_key=None, seed=42, delta=1.0, check=True, build_options=None):
+    # Build recipes leave Engines empty: the user chooses the output directory on their machine.
+    if (engines or build_options is None) and not os.path.isdir(engines):
         problems.append(f"{name}: engine dir missing: {engines}")
         return None
 
-    if check:
+    if check and engines:
         p = bundle_profile(engines)
         if p is None:
             problems.append(f"{name}: no profile metadata for {engines} (unchecked)")
@@ -192,6 +196,9 @@ def preset(name, engines, workflow, *, steps=1, res=(512, 512), mode="t2i", sche
         P["async_"]: {"Bool": bool(is_async)},
         P["pacing"]: {"Int": pacing},
     }
+    if build_options is not None:
+        vals[P["build_options"]] = {"String": build_options}
+        vals[P["build_folder"]] = {"String": ""}
     doc = {"Key": {"Uuid": UUID, "Effect": ""}, "Name": name,
            "Preset": [[i, vals[i]] for i in sorted(vals)]}
     path = os.path.join(OUT, name + ".scp")
@@ -351,6 +358,14 @@ def build():
              preset("FLUX2 Klein landscape", "/media/data1/klein-landscape", KLEIN_I2I, steps=1,
                     res=(576, 320), mode="i2i", timesteps="15, 25", prompt_key="klein",
                     klein_quality=1, rife_exp=2, is_async=True, check=False)]
+
+    made += [preset("FLUX2 Klein 9B 360 ERP outpaint", "", KLEIN_I2I, mode="i2i",
+                    res=(2048, 1024), timesteps="20", cfg=CFG_FULL, guidance=5.0,
+                    prompt_key="erp", seed=12345, is_async=True,
+                    build_options="--type klein --model black-forest-labs/FLUX.2-klein-base-9B "
+                                  "--lora \"nomadoor/flux-2-klein-9B-360-erp-outpaint-lora:0.9|"
+                                  "flux-2-klein-9B-360-erp-outpaint-lora_V1.safetensors\" "
+                                  "--opt-width 2048 --opt-height 1024 --klein-quality quality")]
 
     # ---- klein + the SANA-Sprint LoRA (fused at export): good at 1 step, best at 2. "1.0" is the
     # one-step sigma list; the SD-style default keeps the native 2-step schedule.
