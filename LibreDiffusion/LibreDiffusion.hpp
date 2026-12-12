@@ -53,6 +53,7 @@ struct SDConfigState
 
 /**
  * @brief Real-time diffusion (SD1.5 / SD-turbo / SDXL / StreamV2V / FLUX.2-klein / FLUX.3-klein / img2img-turbo)
+ * and Jeveration
  * through the librediffusion C API, loaded at runtime.
  */
 struct StreamDiffusion
@@ -92,6 +93,17 @@ public:
     // "Control / Style" as an optional second reference ("the dog from the second image").
     FLUX3_KLEIN_TXT2IMG,
     FLUX3_KLEIN_EDIT,
+    // Jeveration: 512x512 text-to-image. Guidance is the sampling temperature; Add noise draws a
+    // new image every frame, off repeats the seed's image.
+    JEVERATION_TXT2IMG,
+    // Jeveration image-to-image on the "In" frame. Hed / Depth take an edge / depth map as "In"
+    // and the Prompt as caption; the others ignore the Prompt.
+    JEVERATION_ANIME,
+    JEVERATION_GHIBLI,
+    JEVERATION_WATERCOLOR,
+    JEVERATION_COLORIZE,
+    JEVERATION_HED,
+    JEVERATION_DEPTH,
   };
 
   enum KleinQuality : int8_t
@@ -292,7 +304,8 @@ private:
     SD,     // SD1.5 / SD-turbo / SDXL / StreamV2V through the pipeline + CLIP + EngineCache
     Klein,  // FLUX.2-klein streaming pipeline
     Flux3,  // FLUX.3-image-klein
-    Turbo   // img2img-turbo skip-VAE pipeline
+    Turbo,  // img2img-turbo skip-VAE pipeline
+    Jeveration
   };
   static Family familyOf(Workflow) noexcept;
   static bool isImg2Img(Workflow) noexcept;
@@ -349,6 +362,7 @@ private:
   bool configureFlux3(const inputs_t& in);
   bool createFlux3(const inputs_t& in);
   bool configureTurbo(const inputs_t& in);
+  bool configureJeveration(const inputs_t& in);
   // Drop the current family's pipelines, the RIFE handle and every frame in flight.
   void releaseFamily();
 
@@ -360,6 +374,7 @@ private:
   bool renderFlux3(const AsyncJob& job, unsigned char* out_rgba);
   void flux3SecondReference(const inputs_t& in, AsyncJob& job);
   bool renderTurbo(const AsyncJob& job, unsigned char* out_rgba);
+  bool renderJeveration(const AsyncJob& job, unsigned char* out_rgba);
   void interpolate(const AsyncJob& job, AsyncFrame& out);
 
   // ---- Per tick ----
@@ -409,6 +424,15 @@ private:
   SDClip m_i2it_clip;
   SDXLEmbeddings m_i2it_embeddings;
   std::string m_i2it_prompt;
+
+  // Jeveration family
+  SDJeveration m_jev;
+  std::string m_jev_prompt;
+  int m_jev_seed{0};
+  float m_jev_temperature{1.f};
+  bool m_jev_seeded{false};  // seed and temperature pushed since creation
+  bool m_jev_advance{false};
+  int m_jev_task{0};
 
   // Producer-thread state (the render thread touches it only while the producer is stopped).
   SDRife m_rife;

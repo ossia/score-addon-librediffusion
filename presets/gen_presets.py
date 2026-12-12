@@ -31,7 +31,8 @@ P = dict(workflow=4, prompt=5, negative=6, engines=7, seed=8, guidance=9, timest
 # Workflow enum (LibreDiffusion.hpp)
 (SD_T2I, SD_I2I, SD_T2I_CN, SD_I2I_CN, SD_T2I_IP, SD_I2I_IP, TURBO_T2I, TURBO_I2I,
  SDXL_T2I, SDXL_I2I, SDXL_T2I_CN, SDXL_I2I_CN, V2V_T2I, V2V_I2I,
- KLEIN_T2I, KLEIN_I2I, KLEIN_INPAINT, I2I_TURBO, FLUX3_T2I, FLUX3_EDIT) = range(20)
+ KLEIN_T2I, KLEIN_I2I, KLEIN_INPAINT, I2I_TURBO, FLUX3_T2I, FLUX3_EDIT, JEV_T2I,
+ JEV_ANIME, JEV_GHIBLI, JEV_WATERCOLOR, JEV_COLORIZE, JEV_HED, JEV_DEPTH) = range(27)
 
 CFG_NONE, CFG_SELF, CFG_FULL, CFG_INIT = 0, 1, 2, 3
 
@@ -61,6 +62,8 @@ PROMPTS = {
             "equirectangular panorama (2:1). Keep the horizon level. Match left and right edges.",
             "text, worst quality, blurry, ugly"),
     "i2it": ("a photo of a mountain landscape at golden hour", ""),
+    "jeveration": ("a red fox in a snowy forest, oil painting", ""),
+    "jeveration_caption": ("a person walking across a city square", ""),
     "flux3": ("a lighthouse on a rocky coast during a storm, crashing waves, photograph", ""),
 }
 
@@ -389,6 +392,19 @@ def build():
                  preset(f"FLUX3 Klein {steps}step edit", F3, FLUX3_EDIT, steps=1, res=(512, 512),
                         mode="i2i", timesteps=str(steps), prompt_key="klein", klein_quality=1,
                         rife_exp=2, is_async=True, check=False)]
+
+    # ---- Jeveration: fixed 512x512, ~30 ms a frame. Guidance is the sampling temperature; Add noise
+    # off repeats the seed's image, on draws a new one every frame.
+    J = "/media/data1/jeveration/bundle-tl-i2i"
+    for label, advance in (("fixed seed", False), ("new image every frame", True)):
+        made += [preset(f"Jeveration txt2img {label}", J, JEV_T2I, steps=1, res=(512, 512),
+                        mode="t2i", timesteps="0", prompt_key="jeveration", add_noise=advance,
+                        is_async=True, check=False)]
+    # Image-to-image on "In": the style tasks ignore the prompt; hed / depth caption a map.
+    for label, wf in (("anime", JEV_ANIME), ("ghibli", JEV_GHIBLI), ("watercolor", JEV_WATERCOLOR),
+                      ("colorize", JEV_COLORIZE), ("from edges", JEV_HED), ("from depth", JEV_DEPTH)):
+        made += [preset(f"Jeveration {label}", J, wf, steps=1, res=(512, 512), mode="i2i",
+                        timesteps="0", prompt_key="jeveration_caption", is_async=True, check=False)]
 
     # ---- img2img-turbo (skip-VAE pix2pix-turbo): geometry and step count come from the engine.
     for name, eng in [("img2img-turbo edge2image", "/media/data1/img2img-turbo/bundle-traintest"),

@@ -98,6 +98,14 @@ struct SDFlux3 : handle_owner<librediffusion_flux3_handle, &sd::liblibrediffusio
       const char* tokenizer_json, int device);
 };
 
+// Null when the loaded library predates Jeveration.
+struct SDJeveration
+    : handle_owner<librediffusion_jeveration_handle, &sd::liblibrediffusion::jeveration_destroy>
+{
+  SDJeveration() = default;
+  SDJeveration(const char* bundle_dir, int device);
+};
+
 struct SDRife : handle_owner<librediffusion_rife_handle, &sd::liblibrediffusion::rife_destroy>
 {
   SDRife() = default;

@@ -66,6 +66,12 @@ SDFlux3::SDFlux3(
 {
 }
 
+SDJeveration::SDJeveration(const char* bundle_dir, int device)
+    : handle_owner{
+          lib().jeveration_create ? lib().jeveration_create(bundle_dir, device) : nullptr}
+{
+}
+
 SDRife::SDRife(const char* engine_path, int device)
     : handle_owner{lib().rife_create(engine_path, device)}
 {
