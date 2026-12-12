@@ -395,7 +395,7 @@ def build():
 
     # ---- Jeveration: fixed 512x512, ~30 ms a frame. Guidance is the sampling temperature; Add noise
     # off repeats the seed's image, on draws a new one every frame.
-    J = "/media/data1/jeveration/bundle-tl-i2i"
+    J = "/media/data1/jeveration/bundle-fp8"  # bf16 + fp8 decide (Klein quality: Speed)
     for label, advance in (("fixed seed", False), ("new image every frame", True)):
         made += [preset(f"Jeveration txt2img {label}", J, JEV_T2I, steps=1, res=(512, 512),
                         mode="t2i", timesteps="0", prompt_key="jeveration", add_noise=advance,

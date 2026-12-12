@@ -109,7 +109,7 @@ public:
   enum KleinQuality : int8_t
   {
     Quality, // klein.2 transformer_bf16.plan, FLUX.3 transformer.plan
-    Speed    // klein.2 transformer_fp8_calib.plan, FLUX.3 transformer_fp8.plan
+    Speed    // klein.2 transformer_fp8_calib.plan, FLUX.3 transformer_fp8.plan, Jeveration fp8 decide
   };
 
   // How the render thread plays the producer's frames when Async is on: latency vs continuity.
@@ -225,7 +225,7 @@ public:
 
     struct : halp::enum_t<KleinQuality, "Klein quality">
     {
-      halp_meta(description, "FLUX.2/FLUX.3 klein: bf16 (Quality) vs fp8 (Speed) transformer")
+      halp_meta(description, "FLUX.2/FLUX.3 klein, Jeveration: bf16 (Quality) vs fp8 (Speed) engines")
       enum widget
       {
         combobox
@@ -433,6 +433,7 @@ private:
   bool m_jev_seeded{false};  // seed and temperature pushed since creation
   bool m_jev_advance{false};
   int m_jev_task{0};
+  int m_jev_fp8{0};
 
   // Producer-thread state (the render thread touches it only while the producer is stopped).
   SDRife m_rife;

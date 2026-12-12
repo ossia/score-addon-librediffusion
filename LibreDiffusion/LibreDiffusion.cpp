@@ -1832,11 +1832,29 @@ bool StreamDiffusion::configureJeveration(const inputs_t& in)
     m_jev_seeded = false;
     m_jev_advance = false;
     m_jev_task = LIBREDIFFUSION_JEVERATION_TEXT_TO_IMAGE;
+    m_jev_fp8 = 0;
     m_continuous = false;
     m_rife.reset();
     m_rife_failed_path.clear();
   }
   auto h = m_jev.get();
+
+  // Speed: the fp8 decide engines when the bundle has them, else bf16.
+  const int fp8 = in.klein_quality.value == Speed && m_sd.jeveration_set_fp8
+                  && m_sd.jeveration_has_fp8 && m_sd.jeveration_has_fp8(h) ? 1 : 0;
+  if(m_jev_fp8 != fp8)
+  {
+    stopProducer();
+    const auto err = m_sd.jeveration_set_fp8(h, fp8);
+    if(err != LIBREDIFFUSION_SUCCESS)
+    {
+      std::fprintf(
+          stderr, "Jeveration: set_fp8 %d failed (%d): %s\n", fp8, (int)err,
+          m_sd.jeveration_last_error(h));
+      return false;
+    }
+    m_jev_fp8 = fp8;
+  }
 
   if(m_jev_task != task)
   {
