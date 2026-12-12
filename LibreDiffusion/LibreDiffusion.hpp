@@ -96,11 +96,10 @@ public:
     // Jeveration: 512x512 text-to-image. Guidance is the sampling temperature; Add noise draws a
     // new image every frame, off repeats the seed's image.
     JEVERATION_TXT2IMG,
-    // Jeveration image-to-image on the "In" frame. Hed / Depth take an edge / depth map as "In"
-    // and the Prompt as caption; the others ignore the Prompt.
-    JEVERATION_ANIME,
-    JEVERATION_GHIBLI,
-    JEVERATION_WATERCOLOR,
+    // Jeveration image-to-image on the "In" frame. Style: the Prompt is the edit instruction (trained
+    // on the anime / Ghibli / watercolor sentences of the presets). Colorize ignores the Prompt. Hed /
+    // Depth take an edge / depth map as "In" and the Prompt as caption.
+    JEVERATION_STYLE,
     JEVERATION_COLORIZE,
     JEVERATION_HED,
     JEVERATION_DEPTH,

@@ -32,7 +32,7 @@ P = dict(workflow=4, prompt=5, negative=6, engines=7, seed=8, guidance=9, timest
 (SD_T2I, SD_I2I, SD_T2I_CN, SD_I2I_CN, SD_T2I_IP, SD_I2I_IP, TURBO_T2I, TURBO_I2I,
  SDXL_T2I, SDXL_I2I, SDXL_T2I_CN, SDXL_I2I_CN, V2V_T2I, V2V_I2I,
  KLEIN_T2I, KLEIN_I2I, KLEIN_INPAINT, I2I_TURBO, FLUX3_T2I, FLUX3_EDIT, JEV_T2I,
- JEV_ANIME, JEV_GHIBLI, JEV_WATERCOLOR, JEV_COLORIZE, JEV_HED, JEV_DEPTH) = range(27)
+ JEV_STYLE, JEV_COLORIZE, JEV_HED, JEV_DEPTH) = range(25)
 
 CFG_NONE, CFG_SELF, CFG_FULL, CFG_INIT = 0, 1, 2, 3
 
@@ -64,6 +64,13 @@ PROMPTS = {
     "i2it": ("a photo of a mountain landscape at golden hour", ""),
     "jeveration": ("a red fox in a snowy forest, oil painting", ""),
     "jeveration_caption": ("a person walking across a city square", ""),
+    # Jeveration style: the instructions it was trained on (config.py STYLE_INSTRUCTIONS)
+    "jev_anime": ("Convert this image into a clean modern anime illustration, keep the same composition.", ""),
+    "jev_ghibli": ("Transform this photo into a Studio Ghibli style anime illustration, keep the same "
+                   "composition and subjects.", ""),
+    "jev_watercolor": ("Repaint this entire image as a loose watercolor painting on paper: soft washes, "
+                       "bleeding edges, visible paper texture, light pencil lines. Keep the same composition, "
+                       "people and objects in the same places.", ""),
     "flux3": ("a lighthouse on a rocky coast during a storm, crashing waves, photograph", ""),
 }
 
@@ -400,11 +407,15 @@ def build():
         made += [preset(f"Jeveration txt2img {label}", J, JEV_T2I, steps=1, res=(512, 512),
                         mode="t2i", timesteps="0", prompt_key="jeveration", add_noise=advance,
                         is_async=True, check=False)]
-    # Image-to-image on "In": the style tasks ignore the prompt; hed / depth caption a map.
-    for label, wf in (("anime", JEV_ANIME), ("ghibli", JEV_GHIBLI), ("watercolor", JEV_WATERCOLOR),
-                      ("colorize", JEV_COLORIZE), ("from edges", JEV_HED), ("from depth", JEV_DEPTH)):
+    # Image-to-image on "In". Style: the prompt is the instruction (the three trained ones here);
+    # colorize ignores the prompt; hed / depth caption an edge / depth map.
+    for label, wf, key in (("anime", JEV_STYLE, "jev_anime"), ("ghibli", JEV_STYLE, "jev_ghibli"),
+                           ("watercolor", JEV_STYLE, "jev_watercolor"),
+                           ("colorize", JEV_COLORIZE, "jeveration_caption"),
+                           ("from edges", JEV_HED, "jeveration_caption"),
+                           ("from depth", JEV_DEPTH, "jeveration_caption")):
         made += [preset(f"Jeveration {label}", J, wf, steps=1, res=(512, 512), mode="i2i",
-                        timesteps="0", prompt_key="jeveration_caption", is_async=True, check=False)]
+                        timesteps="0", prompt_key=key, is_async=True, check=False)]
 
     # ---- img2img-turbo (skip-VAE pix2pix-turbo): geometry and step count come from the engine.
     for name, eng in [("img2img-turbo edge2image", "/media/data1/img2img-turbo/bundle-traintest"),

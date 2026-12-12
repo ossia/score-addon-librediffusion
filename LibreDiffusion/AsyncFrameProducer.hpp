@@ -35,6 +35,7 @@
 #include <functional>
 #include <mutex>
 #include <stop_token>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -70,6 +71,7 @@ struct AsyncJob
   float delta{1.f};
   float lora_scale{1.f};
   int seed{0};
+  std::string prompt;  // Jeveration prompt / hed-depth caption; empty = not used
   int w{0}, h{0};
   int exp{0};       // RIFE interpolation exponent
   uint64_t gen{0};

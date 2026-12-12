@@ -269,9 +269,7 @@ StreamDiffusion::Family StreamDiffusion::familyOf(Workflow wf) noexcept
     case IMG2IMG_TURBO:
       return Family::Turbo;
     case JEVERATION_TXT2IMG:
-    case JEVERATION_ANIME:
-    case JEVERATION_GHIBLI:
-    case JEVERATION_WATERCOLOR:
+    case JEVERATION_STYLE:
     case JEVERATION_COLORIZE:
     case JEVERATION_HED:
     case JEVERATION_DEPTH:
@@ -279,6 +277,30 @@ StreamDiffusion::Family StreamDiffusion::familyOf(Workflow wf) noexcept
     default:
       return Family::SD;
   }
+}
+
+// librediffusion_jeveration_task of a JEVERATION_* workflow
+static int jevTask(int wf) noexcept
+{
+  switch(wf)
+  {
+    case StreamDiffusion::JEVERATION_STYLE:
+      return LIBREDIFFUSION_JEVERATION_STYLE;
+    case StreamDiffusion::JEVERATION_COLORIZE:
+      return LIBREDIFFUSION_JEVERATION_COLORIZE;
+    case StreamDiffusion::JEVERATION_HED:
+      return LIBREDIFFUSION_JEVERATION_HED;
+    case StreamDiffusion::JEVERATION_DEPTH:
+      return LIBREDIFFUSION_JEVERATION_DEPTH;
+    default:
+      return LIBREDIFFUSION_JEVERATION_TEXT_TO_IMAGE;
+  }
+}
+
+// Colorize reads a fixed instruction; the others take the Prompt.
+static bool jevUsesPrompt(int wf) noexcept
+{
+  return wf != StreamDiffusion::JEVERATION_COLORIZE;
 }
 
 bool StreamDiffusion::isImg2Img(Workflow wf) noexcept
@@ -296,9 +318,7 @@ bool StreamDiffusion::isImg2Img(Workflow wf) noexcept
     case FLUX2_KLEIN_INPAINT:
     case FLUX3_KLEIN_EDIT:
     case IMG2IMG_TURBO:
-    case JEVERATION_ANIME:
-    case JEVERATION_GHIBLI:
-    case JEVERATION_WATERCOLOR:
+    case JEVERATION_STYLE:
     case JEVERATION_COLORIZE:
     case JEVERATION_HED:
     case JEVERATION_DEPTH:
@@ -580,6 +600,8 @@ bool StreamDiffusion::buildJob(const inputs_t& in, AsyncJob& job)
   job.seed = in.seed.value;
   if(m_family == Family::Turbo)
     job.ehs = in.ehs.value;
+  if(m_family == Family::Jeveration && jevUsesPrompt(wf))
+    job.prompt = in.prompt.value;
 
   // Everything that changes the output, widened to one type so there is no padding to hash.
   const auto bits = [](float f) { return (uint64_t)std::bit_cast<uint32_t>(f); };
@@ -587,6 +609,7 @@ bool StreamDiffusion::buildJob(const inputs_t& in, AsyncJob& job)
       job.ref_hash,
       job.control_hash,
       hash_bytes(job.ehs.data(), job.ehs.size() * sizeof(float)),
+      hash_bytes(job.prompt.data(), job.prompt.size()),
       bits(job.controlnet_scale),
       bits(job.ipadapter_scale),
       bits(job.guidance),
@@ -1008,6 +1031,16 @@ bool StreamDiffusion::renderJeveration(const AsyncJob& job, unsigned char* out_r
     m_jev_temperature = job.guidance;
   }
   m_jev_seeded = true;
+  // Applied here, not in configure: a prompt changing every tick must not restart the producer.
+  if(!job.prompt.empty() && job.prompt != m_jev_prompt)
+  {
+    if(m_sd.jeveration_set_prompt(h, job.prompt.c_str()) < 0)
+    {
+      std::fprintf(stderr, "Jeveration: set_prompt failed: %s\n", m_sd.jeveration_last_error(h));
+      return false;
+    }
+    m_jev_prompt = job.prompt;
+  }
   if(m_jev_task != LIBREDIFFUSION_JEVERATION_TEXT_TO_IMAGE)
   {
     if(job.ref_rgba.size() < (size_t)job.w * job.h * 4)
@@ -1779,14 +1812,6 @@ bool StreamDiffusion::createKleinStream(const inputs_t& in)
 // -------------------------------------------------------------------------------------------------
 // Jeveration configuration
 // -------------------------------------------------------------------------------------------------
-// The JEVERATION_* workflows follow librediffusion_jeveration_task.
-static_assert(
-    StreamDiffusion::JEVERATION_DEPTH - StreamDiffusion::JEVERATION_TXT2IMG
-    == LIBREDIFFUSION_JEVERATION_DEPTH);
-static_assert(
-    StreamDiffusion::JEVERATION_ANIME - StreamDiffusion::JEVERATION_TXT2IMG
-    == LIBREDIFFUSION_JEVERATION_ANIME);
-
 bool StreamDiffusion::configureJeveration(const inputs_t& in)
 {
   if(!m_sd.jeveration_create || !m_sd.jeveration_destroy || !m_sd.jeveration_last_error
@@ -1796,18 +1821,14 @@ bool StreamDiffusion::configureJeveration(const inputs_t& in)
     std::fprintf(stderr, "Jeveration: requires an updated librediffusion\n");
     return false;
   }
-  const int task = in.workflow.value - JEVERATION_TXT2IMG;
+  const int task = jevTask(in.workflow.value);
   if(task != LIBREDIFFUSION_JEVERATION_TEXT_TO_IMAGE
      && (!m_sd.jeveration_set_task || !m_sd.jeveration_set_source))
   {
     std::fprintf(stderr, "Jeveration: image-to-image requires an updated librediffusion\n");
     return false;
   }
-  // The style tasks and colorize read fixed instructions; the others need a prompt / caption.
-  const bool needs_prompt = task == LIBREDIFFUSION_JEVERATION_TEXT_TO_IMAGE
-                            || task == LIBREDIFFUSION_JEVERATION_HED
-                            || task == LIBREDIFFUSION_JEVERATION_DEPTH;
-  if(needs_prompt && in.prompt.value.empty())
+  if(jevUsesPrompt(in.workflow.value) && in.prompt.value.empty())
     return false;
 
   const std::string& model = in.model.value;
@@ -1868,17 +1889,6 @@ bool StreamDiffusion::configureJeveration(const inputs_t& in)
       return false;
     }
     m_jev_task = task;
-  }
-
-  if(m_jev_prompt != in.prompt.value && (needs_prompt || !in.prompt.value.empty()))
-  {
-    stopProducer();
-    if(m_sd.jeveration_set_prompt(h, in.prompt.value.c_str()) < 0)
-    {
-      std::fprintf(stderr, "Jeveration: set_prompt failed: %s\n", m_sd.jeveration_last_error(h));
-      return false;
-    }
-    m_jev_prompt = in.prompt.value;
   }
 
   // Add noise: a new draw of the seed's sequence every frame, so the output evolves on its own.
