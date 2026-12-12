@@ -53,7 +53,7 @@ struct SDConfigState
 
 /**
  * @brief Real-time diffusion (SD1.5 / SD-turbo / SDXL / StreamV2V / FLUX.2-klein / FLUX.3-klein / img2img-turbo)
- * and Jeveration text-to-image
+ * and Jeveration
  * through the librediffusion C API, loaded at runtime.
  */
 struct StreamDiffusion
@@ -96,6 +96,14 @@ public:
     // Jeveration: 512x512 text-to-image. Guidance is the sampling temperature; Add noise draws a
     // new image every frame, off repeats the seed's image.
     JEVERATION_TXT2IMG,
+    // Jeveration image-to-image on the "In" frame. Hed / Depth take an edge / depth map as "In"
+    // and the Prompt as caption; the others ignore the Prompt.
+    JEVERATION_ANIME,
+    JEVERATION_GHIBLI,
+    JEVERATION_WATERCOLOR,
+    JEVERATION_COLORIZE,
+    JEVERATION_HED,
+    JEVERATION_DEPTH,
   };
 
   enum KleinQuality : int8_t
@@ -424,6 +432,7 @@ private:
   float m_jev_temperature{1.f};
   bool m_jev_seeded{false};  // seed and temperature pushed since creation
   bool m_jev_advance{false};
+  int m_jev_task{0};
 
   // Producer-thread state (the render thread touches it only while the producer is stopped).
   SDRife m_rife;
