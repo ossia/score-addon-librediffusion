@@ -317,6 +317,7 @@ private:
     int seed{0};  // baked into the klein stream at creation
     int8_t workflow{-1};
     int8_t cfg{-1};
+    bool klein_cfg_enabled{false};
     int8_t klein_quality{-1};
     bool add_noise{false};
     bool denoise_batch{false};
@@ -389,6 +390,8 @@ private:
   int m_klein_quality{-1};
   unsigned long long m_klein_seed{0};
   std::string m_klein_prompt;
+  float m_klein_guidance{1.f};
+  std::string m_klein_negative;
   std::string m_klein_sched;
   uint64_t m_klein_mask_hash{0};
 

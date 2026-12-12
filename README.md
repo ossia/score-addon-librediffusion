@@ -51,6 +51,44 @@ recipes (`--type sd15|sdxl|klein|img2img-turbo`, `--model`, `-l LORA`, `--contro
 The builder runs in its own process and belongs to the host process, not to the node: a build survives
 the transport being stopped and restarted, and dies with the host.
 
+## 360° panorama outpainting (FLUX.2 Klein base 9B)
+
+The [Nomadoor adapter](https://huggingface.co/nomadoor/flux-2-klein-9B-360-erp-outpaint-lora)
+is a **reference-image edit**, not masked inpainting. It was trained for
+[Klein **base** 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-9B);
+the author advises against the distilled checkpoint. Accept the base model's non-commercial
+license and give the exporter Hugging Face access (e.g. `HF_TOKEN` in the host environment).
+
+1. Generate the preset with `python presets/gen_presets.py --only '9B 360 ERP' --out <existing-preset-dir>`.
+   Apply **FLUX2 Klein 9B 360 ERP outpaint**, choose a **new, empty Engines folder**, leave
+   **Build folder** empty and press **Build**. Alternatively, from `3rdparty/librediffusion`:
+
+   ```sh
+   uv run python train-lora.py --type klein --model black-forest-labs/FLUX.2-klein-base-9B \
+     --lora "nomadoor/flux-2-klein-9B-360-erp-outpaint-lora:0.9|flux-2-klein-9B-360-erp-outpaint-lora_V1.safetensors" \
+     --opt-width 2048 --opt-height 1024 --klein-quality quality --output /path/to/erp-bundle
+   ```
+
+2. Feed **In** a 2048×1024 equirectangular canvas. Project the source views at their intended
+   yaw, pitch and field of view, leaving uncovered pixels green (`#00ff00`).
+   [Panorama Stickers](https://github.com/nomadoor/ComfyUI-Panorama-Stickers) prepares this input.
+   Leave **Control / Style** disconnected: the green pixels are part of the reference, not a mask.
+3. For manual configuration, select **FLUX2_KLEIN_IMG2IMG**, the built bundle, **Quality**,
+   resolution **2048×1024**, **Timesteps** `20`, **Guidance type** `Full`, **Guidance** `5`.
+   Start **Prompt +** with the following text, then append your scene description:
+
+   > Fill the green spaces according to the image. Outpaint as a seamless 360 equirectangular panorama (2:1). Keep the horizon level. Match left and right edges.
+
+   The [author's workflow](https://huggingface.co/nomadoor/flux-2-klein-9B-360-erp-outpaint-lora/blob/main/workflow/flux-2-klein-9B-360-erp-outpaint.json)
+   uses `text, worst quality, blurry, ugly` for **Prompt −**. The node uses its native FlowMatch
+   Euler schedule; Full guidance runs the transformer twice per step on the same reference.
+
+Use the updated **librediffusion shared library** as well as the updated addon. The 0.9 adapter
+strength is baked into the transformer; changing it requires a rebuild, not the live LoRA knob.
+The BF16 transformer and Qwen encoder are resident together: their weights alone exceed 24 GB,
+before TensorRT execution contexts and the 2K reference activations. This is not a two-step
+real-time preset.
+
 ## Building the addon
 
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

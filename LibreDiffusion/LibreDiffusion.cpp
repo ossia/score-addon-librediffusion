@@ -180,8 +180,7 @@ static std::optional<std::vector<int>> get_steps(std::string_view in)
 }
 
 // Parse the Timesteps control as FLUX FlowMatch sigmas (native scale): comma-separated floats,
-// high -> low, each in (0, 1]. Empty when the field is not a sigma list (e.g. the SD-style
-// "15, 25" default), which means "the model's natural 2-step schedule".
+// high -> low, each in (0, 1]. Empty when the field is not a sigma list.
 static std::vector<float> get_sigmas(const std::string& s)
 {
   std::vector<float> out;
@@ -349,6 +348,8 @@ StreamDiffusion::SetupKey StreamDiffusion::setupKey(const inputs_t& in)
   k.seed = in.seed.value;
   k.workflow = in.workflow.value;
   k.cfg = in.cfg.value;
+  k.klein_cfg_enabled = k.cfg == Full && familyOf(in.workflow.value) == Family::Klein
+                        && in.guidance.value > 1.f;
   k.klein_quality = in.klein_quality.value;
   k.add_noise = in.add_noise.value;
   k.denoise_batch = in.denoise_batch.value;
@@ -1580,6 +1581,25 @@ bool StreamDiffusion::configureKlein(const inputs_t& in)
       return false;
   }
   auto stream = m_klein_stream.get();
+  // CFG is opt-in: distilled bundles and older runtime libraries keep their single DiT pass.
+  const float scale = in.cfg.value == Full ? std::max(1.f, in.guidance.value) : 1.f;
+  if(scale != m_klein_guidance || (scale > 1.f && m_klein_negative != in.negative_prompt.value))
+  {
+    stopProducer();
+    if(!m_sd.flux2_stream_set_guidance)
+    {
+      std::fprintf(stderr, "FLUX.2-klein: Full guidance requires an updated librediffusion\n");
+      return false;
+    }
+    if(m_sd.flux2_stream_set_guidance(stream, scale, in.negative_prompt.value.c_str())
+       != LIBREDIFFUSION_SUCCESS)
+    {
+      std::fprintf(stderr, "FLUX.2-klein: could not configure negative prompt and guidance\n");
+      return false;
+    }
+    m_klein_guidance = scale;
+    m_klein_negative = in.negative_prompt.value;
+  }
 
   // set_prompt runs the Qwen encoder, set_schedule / set_mask mutate what the producer reads.
   if(m_klein_prompt != in.prompt.value)
@@ -1593,8 +1613,8 @@ bool StreamDiffusion::configureKlein(const inputs_t& in)
     m_klein_prompt = in.prompt.value;
   }
 
-  // Timesteps -> FlowMatch sigma schedule (list length = steps, first value = start noise level);
-  // anything that is not a sigma list means the natural 2-step schedule.
+  // A single integer selects the native schedule; explicit sigmas set the start noise level.
+  // The legacy SD-style default ("15, 25") still means two native steps.
   if(m_klein_sched != in.t1.value)
   {
     stopProducer();
@@ -1602,7 +1622,14 @@ bool StreamDiffusion::configureKlein(const inputs_t& in)
     if(!sigmas.empty())
       m_sd.flux2_stream_set_schedule(stream, sigmas.data(), (int)sigmas.size());
     else
-      m_sd.flux2_stream_set_steps(stream, 2);
+    {
+      auto it = in.t1.value.begin();
+      unsigned steps{};
+      const bool count = x3::phrase_parse(it, in.t1.value.end(), x3::uint_, x3::ascii::space, steps)
+                         && it == in.t1.value.end() && steps >= 1 && steps <= 64;
+      m_sd.flux2_stream_set_schedule(stream, nullptr, 0);
+      m_sd.flux2_stream_set_steps(stream, count ? static_cast<int>(steps) : 2);
+    }
     m_klein_sched = in.t1.value;
   }
 
@@ -1634,6 +1661,15 @@ bool StreamDiffusion::createKleinStream(const inputs_t& in)
   if(!resolveResolution(in, 16, w, h))
     return false;
   const std::string& model = in.model.value;
+
+  // Older libraries allocate 7680 bf16 values per text token regardless of the engine.
+  // Reject a wider encoder before it can write past that buffer, even with guidance off.
+  if(!m_sd.flux2_stream_set_guidance
+     && librediffusion::bundle_number(model, "joint_attention_dim").value_or(7680) != 7680)
+  {
+    std::fprintf(stderr, "FLUX.2-klein: this text encoder requires an updated librediffusion\n");
+    return false;
+  }
 
   // VAE batch-norm constants (128 fp32 each), vendored into every bundle by the exporter.
   std::array<float, 128> bn_mean{}, bn_std{};
@@ -1671,6 +1707,8 @@ bool StreamDiffusion::createKleinStream(const inputs_t& in)
   m_klein_quality = in.klein_quality.value;
   m_klein_seed = klein_seed(in.seed.value);
   m_klein_prompt.clear();
+  m_klein_guidance = 1.f;
+  m_klein_negative.clear();
   m_klein_sched.clear();
   m_klein_mask_hash = 0;
   m_continuous = false;  // fixed-seed noise + cached reference: identical inputs, identical frame
