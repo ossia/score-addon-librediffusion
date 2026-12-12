@@ -268,6 +268,8 @@ StreamDiffusion::Family StreamDiffusion::familyOf(Workflow wf) noexcept
       return Family::Flux3;
     case IMG2IMG_TURBO:
       return Family::Turbo;
+    case JEVERATION_TXT2IMG:
+      return Family::Jeveration;
     default:
       return Family::SD;
   }
@@ -461,6 +463,8 @@ bool StreamDiffusion::configure(const inputs_t& in)
       return configureFlux3(in);
     case Family::Turbo:
       return configureTurbo(in);
+    case Family::Jeveration:
+      return configureJeveration(in);
   }
   return false;
 }
@@ -732,6 +736,11 @@ void StreamDiffusion::releaseFamily()
   m_i2it_clip.reset();
   m_i2it_embeddings.reset();
   m_i2it_prompt.clear();
+
+  m_jev.reset();
+  m_jev_prompt.clear();
+  m_jev_seeded = false;
+  m_jev_advance = false;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -768,6 +777,8 @@ bool StreamDiffusion::renderFrame(const AsyncJob& job, unsigned char* out_rgba)
       return renderFlux3(job, out_rgba);
     case Family::Turbo:
       return renderTurbo(job, out_rgba);
+    case Family::Jeveration:
+      return renderJeveration(job, out_rgba);
   }
   return false;
 }
@@ -965,6 +976,30 @@ bool StreamDiffusion::renderTurbo(const AsyncJob& job, unsigned char* out_rgba)
     return false;  // nothing to translate without a text embedding
   if(err != LIBREDIFFUSION_SUCCESS)
     std::fprintf(stderr, "img2img-turbo: frame failed (%d)\n", (int)err);
+  return err == LIBREDIFFUSION_SUCCESS;
+}
+
+bool StreamDiffusion::renderJeveration(const AsyncJob& job, unsigned char* out_rgba)
+{
+  if(!m_jev)
+    return false;
+  auto h = m_jev.get();
+  if(!m_jev_seeded || job.seed != m_jev_seed)
+  {
+    m_sd.jeveration_set_seed(h, (unsigned long long)(uint32_t)job.seed);
+    m_jev_seed = job.seed;
+  }
+  if(!m_jev_seeded || job.guidance != m_jev_temperature)
+  {
+    if(m_sd.jeveration_set_temperature(h, job.guidance) != LIBREDIFFUSION_SUCCESS)
+      std::fprintf(stderr, "Jeveration: temperature %g rejected\n", job.guidance);
+    m_jev_temperature = job.guidance;
+  }
+  m_jev_seeded = true;
+  const auto err = m_sd.jeveration_generate(h, out_rgba);
+  if(err != LIBREDIFFUSION_SUCCESS)
+    std::fprintf(
+        stderr, "Jeveration: generate failed (%d): %s\n", (int)err, m_sd.jeveration_last_error(h));
   return err == LIBREDIFFUSION_SUCCESS;
 }
 
@@ -1714,6 +1749,70 @@ bool StreamDiffusion::createKleinStream(const inputs_t& in)
   m_continuous = false;  // fixed-seed noise + cached reference: identical inputs, identical frame
   m_rife.reset();
   m_rife_failed_path.clear();
+  return true;
+}
+
+// -------------------------------------------------------------------------------------------------
+// Jeveration configuration
+// -------------------------------------------------------------------------------------------------
+bool StreamDiffusion::configureJeveration(const inputs_t& in)
+{
+  if(!m_sd.jeveration_create || !m_sd.jeveration_destroy || !m_sd.jeveration_last_error
+     || !m_sd.jeveration_set_prompt || !m_sd.jeveration_set_seed || !m_sd.jeveration_set_seed_mode
+     || !m_sd.jeveration_set_temperature || !m_sd.jeveration_dims || !m_sd.jeveration_generate)
+  {
+    std::fprintf(stderr, "Jeveration: requires an updated librediffusion\n");
+    return false;
+  }
+  if(in.prompt.value.empty())
+    return false;
+
+  const std::string& model = in.model.value;
+  if(!m_jev || m_model_dir != model)
+  {
+    stopProducer();
+    m_jev.reset();
+    if(!create_evicting(m_device, [&] {
+         m_jev = SDJeveration{model.c_str(), m_device};
+         return bool(m_jev);
+       }))
+    {
+      std::fprintf(stderr, "Jeveration: failed to load the engines from %s\n", model.c_str());
+      return false;
+    }
+    int w = 0, h = 0;
+    m_sd.jeveration_dims(m_jev.get(), &h, &w);
+    m_w = w;
+    m_h = h;
+    m_model_dir = model;
+    m_jev_prompt.clear();
+    m_jev_seeded = false;
+    m_jev_advance = false;
+    m_continuous = false;
+    m_rife.reset();
+    m_rife_failed_path.clear();
+  }
+  auto h = m_jev.get();
+
+  if(m_jev_prompt != in.prompt.value)
+  {
+    stopProducer();
+    if(m_sd.jeveration_set_prompt(h, in.prompt.value.c_str()) < 0)
+    {
+      std::fprintf(stderr, "Jeveration: set_prompt failed: %s\n", m_sd.jeveration_last_error(h));
+      return false;
+    }
+    m_jev_prompt = in.prompt.value;
+  }
+
+  // Add noise: a new draw of the seed's sequence every frame, so the output evolves on its own.
+  if(m_jev_advance != in.add_noise.value)
+  {
+    stopProducer();
+    m_sd.jeveration_set_seed_mode(h, in.add_noise.value ? 1 : 0);
+    m_jev_advance = in.add_noise.value;
+    m_continuous = m_jev_advance;
+  }
   return true;
 }
 
