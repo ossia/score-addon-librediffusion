@@ -186,6 +186,8 @@ avnd_addon_object(
     LibreDiffusion/Process.hpp
     LibreDiffusion/Process.cpp)
 
+include(cmake/BundleRuntime.cmake)
+
 if(COMMAND score_register_license)
   score_register_license(librediffusion URL "https://github.com/jcelerier/librediffusion" FILES "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/librediffusion/LICENSE")
 endif()

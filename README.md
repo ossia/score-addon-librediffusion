@@ -58,6 +58,10 @@ the transport being stopped and restarted, and dies with the host.
 
 Requirements: a C++23 compiler, Boost >= 1.90 (`-DBOOST_ROOT=...`), network access for the first configure
 (Avendish and uv are fetched). `-DLRD_EMBED_EXPORTER=OFF` builds without the embedded exporter.
-Inside a score checkout the addon is picked up automatically from `src/addons`.
+Inside a score checkout the addon is picked up automatically from `src/addons`. On Windows and Linux
+x86_64 the score build also downloads the librediffusion release matching `3rdparty/librediffusion`
+and installs its library with score (next to `ossia-score.exe`, or in `lib/`), where the node finds
+it; CUDA, TensorRT and the C++ runtime the library is built with (the MSVC redistributable on
+Windows) stay on the user's system. `-DLRD_BUNDLE_RUNTIME=OFF` leaves it out.
 
 `presets/gen_presets.py` regenerates the score presets; port ids follow the order of `inputs_t`.
